@@ -6,6 +6,11 @@ import { Alert, Button, Field } from '../components/ui';
 
 const titleCase = (value) => value.replaceAll('_', ' ');
 const idOf = (value) => (typeof value === 'object' && value ? value._id : value);
+const dateInputValue = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
 
 async function fetchTicketDetails(id, role) {
   const results = await Promise.all([
@@ -72,7 +77,7 @@ export default function TicketDetails() {
           description: nextTicket.description,
           category: idOf(nextTicket.category),
         });
-        setDueDate(nextTicket.dueDate ? new Date(nextTicket.dueDate).toISOString().slice(0, 10) : '');
+        setDueDate(dateInputValue(nextTicket.dueDate));
         setAssignee(idOf(nextTicket.assignedTo) || '');
         setPriority(nextTicket.priority);
         setError('');
@@ -106,14 +111,45 @@ export default function TicketDetails() {
 
   async function saveTicket(event) {
     event.preventDefault();
-    const changes = user.role === 'customer'
-      ? form
-      : dueDate ? { dueDate: new Date(`${dueDate}T00:00:00`).toISOString() } : {};
-    if (!Object.keys(changes).length) {
-      setError('Choose a due date before saving.');
+    await perform(() => api(`/tickets/${id}`, { method: 'PATCH', body: form }), 'Complaint updated.');
+  }
+
+  async function saveAdminChanges(event) {
+    event.preventDefault();
+    const savedDueDate = dateInputValue(ticket.dueDate);
+    const actions = [];
+    if (assignee && assignee !== (idOf(ticket.assignedTo) || '')) {
+      actions.push(() => api(`/tickets/${id}/assign`, { method: 'PATCH', body: { employeeId: assignee } }));
+    }
+    if (priority !== ticket.priority) {
+      actions.push(() => api(`/tickets/${id}/priority`, { method: 'PATCH', body: { priority } }));
+    }
+    if (dueDate && dueDate !== savedDueDate) {
+      actions.push(() => api(`/tickets/${id}`, {
+        method: 'PATCH',
+        body: { dueDate: new Date(`${dueDate}T00:00:00`).toISOString() },
+      }));
+    }
+    if (!actions.length) {
+      setError('Make at least one change before saving.');
       return;
     }
-    await perform(() => api(`/tickets/${id}`, { method: 'PATCH', body: changes }), 'Complaint updated.');
+
+    let updated = false;
+    await perform(async () => {
+      try {
+        for (const action of actions) {
+          await action();
+          updated = true;
+        }
+      } catch (err) {
+        if (updated) {
+          setLoading(true);
+          setRefresh((value) => value + 1);
+        }
+        throw err;
+      }
+    }, 'Complaint updated.');
   }
 
   async function setStatus(status, resolutionText) {
@@ -168,6 +204,7 @@ export default function TicketDetails() {
   const isCustomer = user.role === 'customer';
   const isEmployee = user.role === 'employee';
   const isAdmin = user.role === 'admin';
+  const canAdminManage = isAdmin && !['resolved', 'closed', 'cancelled'].includes(ticket.status);
   const canComment = !['closed', 'cancelled'].includes(ticket.status);
   const canCancel = (isCustomer && ticket.status === 'open') || (isAdmin && ['open', 'assigned'].includes(ticket.status));
 
@@ -210,32 +247,28 @@ export default function TicketDetails() {
             </dl>
           </article>
 
-          {((isCustomer && ticket.status === 'open') || isAdmin) && (
+          {isCustomer && ticket.status === 'open' && (
             <form onSubmit={saveTicket} className="space-y-4 rounded-lg bg-white p-5 shadow-sm">
-              <h2 className="text-xl font-bold">{isCustomer ? 'Edit open complaint' : 'Update due date'}</h2>
-              {isCustomer ? (
-                <>
-                  <Field label="Title" minLength={5} maxLength={150} required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
-                  <label className="block text-sm font-medium">
-                    Description
-                    <textarea className="mt-1 min-h-28 w-full rounded-md border border-slate-300 px-3 py-2" minLength={10} maxLength={5000} required value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
-                  </label>
-                  <label className="block text-sm font-medium">
-                    Category
-                    <select className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>
-                      {categories.map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}
-                    </select>
-                  </label>
-                </>
-              ) : (
-                <Field label="Due date" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
-              )}
+              <h2 className="text-xl font-bold">Edit open complaint</h2>
+              <Field label="Title" minLength={5} maxLength={150} required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
+              <label className="block text-sm font-medium">
+                Description
+                <textarea className="mt-1 min-h-28 w-full rounded-md border border-slate-300 px-3 py-2" minLength={10} maxLength={5000} required value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
+              </label>
+              <label className="block text-sm font-medium">
+                Category
+                <select className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>
+                  {categories.map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}
+                </select>
+              </label>
               <Button disabled={busy}>Save changes</Button>
             </form>
           )}
 
-          {isAdmin && !['closed', 'cancelled'].includes(ticket.status) && (
-            <div className="grid gap-4 rounded-lg bg-white p-5 shadow-sm sm:grid-cols-2">
+          {canAdminManage && (
+            <form onSubmit={saveAdminChanges} className="grid gap-4 rounded-lg bg-white p-5 shadow-sm sm:grid-cols-2">
+              <h2 className="text-xl font-bold sm:col-span-2">Manage complaint</h2>
+              <Field label="Due date" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
               <label className="block text-sm font-medium">
                 Assign to active employee
                 <select className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2" value={assignee} onChange={(event) => setAssignee(event.target.value)}>
@@ -243,29 +276,16 @@ export default function TicketDetails() {
                   {employees.map((employee) => <option key={employee._id} value={employee._id}>{employee.name} ({employee.email})</option>)}
                 </select>
               </label>
-              <div className="flex items-end">
-                <Button disabled={busy || !assignee} onClick={() => perform(
-                  () => api(`/tickets/${id}/assign`, { method: 'PATCH', body: { employeeId: assignee } }),
-                  'Complaint assigned.'
-                )}>
-                  Assign / reassign
-                </Button>
-              </div>
               <label className="block text-sm font-medium">
                 Priority
                 <select className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2" value={priority} onChange={(event) => setPriority(event.target.value)}>
                   {['low', 'medium', 'high', 'urgent'].map((value) => <option key={value}>{value}</option>)}
                 </select>
               </label>
-              <div className="flex items-end">
-                <Button disabled={busy || priority === ticket.priority} onClick={() => perform(
-                  () => api(`/tickets/${id}/priority`, { method: 'PATCH', body: { priority } }),
-                  'Priority updated.'
-                )}>
-                  Save priority
-                </Button>
+              <div className="sm:col-span-2">
+                <Button disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button>
               </div>
-            </div>
+            </form>
           )}
 
           <section className="rounded-lg bg-white p-5 shadow-sm">
