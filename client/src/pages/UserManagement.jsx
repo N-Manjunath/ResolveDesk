@@ -12,6 +12,7 @@ export default function UserManagement() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [form, setForm] = useState(EMPTY_FORM);
+  const [showTemporaryPassword, setShowTemporaryPassword] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -44,6 +45,7 @@ export default function UserManagement() {
     try {
       await api('/users', { method: 'POST', body: form });
       setForm(EMPTY_FORM);
+      setShowTemporaryPassword(false);
       setNotice('User created.');
       setRefresh((value) => value + 1);
     } catch (err) {
@@ -85,7 +87,40 @@ export default function UserManagement() {
         <h2 className="text-xl font-bold sm:col-span-2">Create a user</h2>
         <Field label="Name" minLength={2} maxLength={100} required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
         <Field label="Email" type="email" required value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
-        <Field label="Temporary password" type="password" minLength={8} maxLength={72} autoComplete="new-password" required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+        <label className="block text-sm font-medium">
+          Temporary password
+          <span className="relative mt-1 block">
+            <input
+              type={showTemporaryPassword ? 'text' : 'password'}
+              minLength={8}
+              maxLength={72}
+              autoComplete="new-password"
+              required
+              value={form.password}
+              onChange={(event) => setForm({ ...form, password: event.target.value })}
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 pr-11 text-base focus:outline-2 focus:outline-signal disabled:bg-slate-100"
+            />
+            <button
+              type="button"
+              onClick={() => setShowTemporaryPassword((visible) => !visible)}
+              aria-label={showTemporaryPassword ? 'Hide temporary password' : 'Show temporary password'}
+              aria-pressed={showTemporaryPassword}
+              className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-ink focus-visible:outline-2 focus-visible:outline-signal"
+            >
+              {showTemporaryPassword ? (
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9.9 5.2A10.8 10.8 0 0112 5c5 0 8.5 4.5 9.5 7-.4 1-1.2 2.1-2.3 3.2M6.2 6.2C4.3 7.5 3 9.4 2.5 12c1 2.5 4.5 7 9.5 7 1.1 0 2.1-.2 3-.6" />
+                </svg>
+              ) : (
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              )}
+            </button>
+          </span>
+        </label>
         <label className="block text-sm font-medium">
           Role
           <select className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>
